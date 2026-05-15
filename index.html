@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UFO Catcher Pro 3D - Practice Sim</title>
+    <style>
+        body { margin: 0; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; }
+        #ui { position: absolute; top: 20px; left: 20px; z-index: 100; }
+        #controls { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 15px; border-radius: 10px; display: flex; gap: 20px; border: 1px solid #ff0055; }
+        .key-hint { background: #ff0055; padding: 2px 6px; border-radius: 4px; font-weight: bold; color: white; }
+        #status { font-size: 28px; color: #ff0055; font-weight: bold; margin-bottom: 10px; text-shadow: 0 0 10px #ff0055; }
+        #loading { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; display: flex; justify-content: center; align-items: center; z-index: 1000; font-size: 24px; }
+        #config-panel { position: absolute; top: 20px; right: 20px; z-index: 100; background: rgba(0,0,0,0.85); padding: 15px; border-radius: 10px; border: 1px solid #00ff88; display: flex; flex-direction: column; gap: 10px; font-size: 14px; box-shadow: 0 0 15px rgba(0,255,136,0.2); }
+        .config-btn { background: #222; color: #fff; border: 1px solid #555; padding: 8px 12px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 20px; font-weight: bold; transition: all 0.2s; }
+        .config-btn:hover { background: #333; border-color: #00ff88; }
+        .config-val { color: #00ff88; font-size: 13px; }
+        
+        /* スマホ向けバーチャルタッチボタン */
+        #mobile-controls { position: fixed; bottom: 30px; left: 20px; right: 20px; z-index: 200; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+        .dpad { display: grid; grid-template-columns: repeat(3, 65px); grid-template-rows: repeat(3, 65px); gap: 8px; pointer-events: auto; }
+        .mbtn { background: rgba(0,0,0,0.6); border: 2px solid rgba(255,255,255,0.4); border-radius: 14px; color: white; font-size: 28px; font-weight: bold; display: flex; justify-content: center; align-items: center; user-select: none; -webkit-touch-callout: none; -webkit-user-select: none; touch-action: manipulation; box-shadow: 0 0 10px rgba(0,0,0,0.5); }
+        .mbtn:active { background: rgba(0,255,136,0.6); border-color: #00ff88; }
+        .btn-up { grid-column: 2; grid-row: 1; }
+        .btn-left { grid-column: 1; grid-row: 2; }
+        .btn-right { grid-column: 3; grid-row: 2; }
+        .btn-down { grid-column: 2; grid-row: 3; }
+        .action-btn { width: 100px; height: 100px; background: rgba(255,0,85,0.6); border: 4px solid #ff0055; border-radius: 50%; color: white; font-size: 22px; font-weight: bold; display: flex; justify-content: center; align-items: center; pointer-events: auto; user-select: none; touch-action: manipulation; box-shadow: 0 0 25px rgba(255,0,85,0.6); }
+        .action-btn:active { background: rgba(255,0,85,0.9); }
+        @media (hover: hover) and (pointer: fine) { #mobile-controls { display: none; } }
+        
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <div id="loading">物理エンジン起動中...</div>
+    
+    <div id="ui">
+        <div id="status">READY</div>
+        <div style="font-size: 12px; color: #aaa;">
+            視点移動: マウス右ドラッグ / ズーム: スクロール<br>
+            ※クリックでキー操作が有効になります
+        </div>
+    </div>
+
+    <div id="config-panel">
+        <div id="config-header" style="color: #aaa; font-size: 11px; margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center;">
+            <span>⚙️ 練習設定パネル</span>
+            <span id="config-toggle" style="cursor: pointer; background: #333; padding: 2px 6px; border-radius: 4px; color: #00ff88; font-weight: bold;" onclick="toggleConfigPanel()">閉じる</span>
+        </div>
+        <div id="config-body" style="display: flex; flex-direction: column; gap: 10px;">
+            <button class="config-btn" onclick="toggleMode('gameMode')">ゲームモード <span id="val-gameMode" class="config-val">本番</span></button>
+            <button class="config-btn" onclick="toggleMode('hookMode')">フックの向き <span id="val-hookMode" class="config-val">右あき</span></button>
+            <button class="config-btn" onclick="toggleMode('chainMode')">鎖の長さ <span id="val-chainMode" class="config-val">標準</span></button>
+            <button class="config-btn" onclick="toggleMode('ringMode')">リングサイズ <span id="val-ringMode" class="config-val">標準</span></button>
+            <button class="config-btn" onclick="toggleMode('hookMouthMode')">フック入り口 <span id="val-hookMouthMode" class="config-val">広め</span></button>
+        </div>
+    </div>
+    
+    <div id="controls">
+        <div>移動: <span class="key-hint">←</span> <span class="key-hint">↑</span> <span class="key-hint">→</span> <span class="key-hint">↓</span></div>
+        <div>下降: <span class="key-hint">SPACE</span></div>
+        <button onclick="location.reload()" style="cursor: pointer; background: #444; color: #fff; border: none; padding: 5px 10px; border-radius: 4px;">リセット</button>
+    </div>
+
+    <!-- スマホ用タッチコントローラー（スマホ画面のみ表示） -->
+    <div id="mobile-controls">
+        <div class="dpad">
+            <div class="mbtn btn-up">↑</div>
+            <div class="mbtn btn-left">←</div>
+            <div class="mbtn btn-right">→</div>
+            <div class="mbtn btn-down">↓</div>
+        </div>
+        <div class="action-btn">DROP</div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+            "@dimforge/rapier3d": "https://cdn.skypack.dev/@dimforge/rapier3d-compat"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { init } from '@dimforge/rapier3d';
+
+        // 設定の保存と読み込み
+        const config = {
+            gameMode: sessionStorage.getItem('gameMode') || 'real',
+            hookMode: sessionStorage.getItem('hookMode') || 'right',
+            chainMode: sessionStorage.getItem('chainMode') || 'normal',
+            ringMode: sessionStorage.getItem('ringMode') || 'normal',
+            hookMouthMode: sessionStorage.getItem('hookMouthMode') || 'wide'
+        };
+
+        window.toggleMode = (key) => {
+            if (key === 'gameMode') config.gameMode = (config.gameMode === 'real') ? 'practice' : 'real';
+            if (key === 'hookMode') config.hookMode = (config.hookMode === 'right') ? 'left' : 'right';
+            if (key === 'chainMode') config.chainMode = (config.chainMode === 'normal') ? 'long' : 'normal';
+            if (key === 'ringMode') config.ringMode = (config.ringMode === 'normal') ? 'big' : 'normal';
+            if (key === 'hookMouthMode') config.hookMouthMode = (config.hookMouthMode === 'wide') ? 'narrow' : 'wide';
+            sessionStorage.setItem(key, config[key]);
+            location.reload();
+        };
+
+        window.toggleConfigPanel = () => {
+            const body = document.getElementById('config-body');
+            const toggle = document.getElementById('config-toggle');
+            if (body.style.display === 'none') {
+                body.style.display = 'flex';
+                toggle.innerText = '閉じる';
+            } else {
+                body.style.display = 'none';
+                toggle.innerText = '開く';
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('val-gameMode').innerText = (config.gameMode === 'real') ? '本番 (1回勝負)' : '練習 (フリー反復)';
+            document.getElementById('val-hookMode').innerText = (config.hookMode === 'right') ? '右あき' : '左あき';
+            document.getElementById('val-chainMode').innerText = (config.chainMode === 'normal') ? '標準' : 'ロング (1.2倍)';
+            document.getElementById('val-ringMode').innerText = (config.ringMode === 'normal') ? '標準' : '特大 (2倍)';
+            document.getElementById('val-hookMouthMode').innerText = (config.hookMouthMode === 'wide') ? '広め (標準)' : '狭め (難易度高)';
+            
+            // スマホ画面ではパネルを初期状態で閉じる
+            if (window.innerWidth < 768) {
+                toggleConfigPanel();
+            }
+        });
+
+        let world, RAPIER;
+        let scene, camera, renderer, controls;
+        let craneBody, ringBody, globalBoardBody, ropeBodies = [];
+        let craneState = 'IDLE'; // IDLE, DROPPING, PAUSED, RISING, FINISHED
+        let cranePos = { x: 3, y: 6.5, z: 3 }; // アームの初期位置をもっと上に設定
+        let craneMesh;
+
+        async function run() {
+            try {
+                await init();
+                RAPIER = await import('@dimforge/rapier3d');
+                // Increase solver iterations for stiffer chain
+                world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+                world.numSolverIterations = 40; // 重い物体を引っ張る際のジョイントの伸び（剛性不足）を防ぐため計算精度を大幅向上
+                
+                scene = new THREE.Scene();
+                scene.background = new THREE.Color(0x1a1a2e); 
+                
+                camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+                camera.position.set(0, 7.5, 9.5); // 遠すぎず近すぎないベストな距離感へ
+
+                renderer = new THREE.WebGLRenderer({ antialias: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                document.body.appendChild(renderer.domElement);
+
+                controls = new OrbitControls(camera, renderer.domElement);
+                controls.target.set(0, 2, 0);
+                controls.enableDamping = true;
+                controls.maxPolarAngle = Math.PI / 2 - 0.1;
+
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+                scene.add(ambientLight);
+                
+                const mainLight = new THREE.DirectionalLight(0xffffff, 1.2);
+                mainLight.position.set(0, 10, 5);
+                mainLight.castShadow = true;
+                mainLight.shadow.mapSize.width = 1024;
+                mainLight.shadow.mapSize.height = 1024;
+                scene.add(mainLight);
+
+                const fillLight = new THREE.PointLight(0xffaaaa, 0.5, 20);
+                fillLight.position.set(0, 5, 0);
+                scene.add(fillLight);
+
+                setupEnvironment();
+                setupCraneAndRing();
+                
+                document.getElementById('loading').style.display = 'none';
+                craneState = 'IDLE';
+                animate();
+            } catch (err) {
+                console.error(err);
+                document.getElementById('loading').innerText = "エラーが発生しました: " + err.message;
+            }
+        }
+
+        function setupEnvironment() {
+            // Cabinet Floor
+            const floorGeo = new THREE.BoxGeometry(10, 0.2, 10);
+            const floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ color: 0xffffff }));
+            floorMesh.position.y = -0.1;
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            let floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.1, 0));
+            world.createCollider(RAPIER.ColliderDesc.cuboid(5, 0.1, 5).setFriction(0.8), floorBody);
+
+            // Horizontal Tension Bars
+            const barMat = new THREE.MeshStandardMaterial({ color: 0xffcce6, metalness: 0.3, roughness: 0.4 });
+            
+            const createBar = (zPos) => {
+                const barGeo = new THREE.CylinderGeometry(0.1, 0.1, 10, 16);
+                const barMesh = new THREE.Mesh(barGeo, barMat);
+                barMesh.rotation.z = Math.PI / 2;
+                barMesh.position.set(0, 2, zPos);
+                barMesh.castShadow = true;
+                barMesh.receiveShadow = true;
+                scene.add(barMesh);
+                let barBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 2, zPos));
+                world.createCollider(RAPIER.ColliderDesc.cylinder(5, 0.1).setRotation({x:0, y:0, z:Math.sin(Math.PI/4), w:Math.cos(Math.PI/4)}).setFriction(0.5), barBody);
+            };
+            createBar(-1);
+            createBar(1);
+
+            // Dynamic Board with Center Hook
+            const boardGroup = new THREE.Group();
+            
+            const boardGeo = new THREE.BoxGeometry(3.0, 0.15, 2.5); // 左右の幅を1.5から3.0へ（2倍）
+            const boardMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }); // 画像に合わせて白に変更
+            const boardMesh = new THREE.Mesh(boardGeo, boardMat);
+            boardMesh.castShadow = true;
+            boardMesh.receiveShadow = true;
+            boardGroup.add(boardMesh);
+
+            // リアルな丸みを帯びた大型S字フック (TubeGeometryで生成)
+            const hookMetalMat = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1.0, roughness: 0.2 });
+            const hookThickness = 0.05;
+
+            // フックの根元の金具
+            const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 16), hookMetalMat);
+            baseMesh.position.set(0, 0.075 + 0.025, 0);
+            boardGroup.add(baseMesh);
+
+            // フックの向き（左右反転）
+            const flip = (config.hookMode === 'left') ? -1 : 1;
+            // フックの入り口の広さ（狭めモード時は先端が下まで伸びる）
+            const tipY = (config.hookMouthMode === 'narrow') ? 0.35 : 0.6;
+
+            const hookCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.075, 0),
+                new THREE.Vector3(0, 0.3, 0),      // 支柱
+                new THREE.Vector3(-0.2 * flip, 0.45, 0),  
+                new THREE.Vector3(-0.25 * flip, 0.65, 0), 
+                new THREE.Vector3(0, 0.85, 0),     // 頂点
+                new THREE.Vector3(0.45 * flip, 0.7, 0),   
+                new THREE.Vector3(0.42 * flip, tipY, 0)    
+            ]);
+            
+            const hookGeo = new THREE.TubeGeometry(hookCurve, 32, hookThickness, 12, false);
+            const hookMesh = new THREE.Mesh(hookGeo, hookMetalMat);
+            hookMesh.castShadow = true;
+            boardGroup.add(hookMesh);
+
+            boardGroup.position.set(0, 2.4, 0); 
+            scene.add(boardGroup);
+
+            // 2L Oolong Tea Bottle (特大サイズへ変更、初期位置からも視認可能に)
+            const bottleGroup = new THREE.Group();
+            const teaMat = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.2, metalness: 0.1 }); 
+            const bottleGeo = new THREE.BoxGeometry(1.1, 2.2, 1.1);
+            const bottleMesh = new THREE.Mesh(bottleGeo, teaMat);
+            bottleMesh.castShadow = true;
+            bottleGroup.add(bottleMesh);
+
+            const labelMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const labelGeo = new THREE.BoxGeometry(1.14, 0.66, 1.14);
+            const labelMesh = new THREE.Mesh(labelGeo, labelMat);
+            bottleGroup.add(labelMesh);
+
+            const capMat = new THREE.MeshStandardMaterial({ color: 0xffaa00 });
+            const capGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.22);
+            const capMesh = new THREE.Mesh(capGeo, capMat);
+            capMesh.position.set(0, 1.21, 0);
+            bottleGroup.add(capMesh);
+
+            bottleGroup.position.set(0, 1.1, -3.5); // 床に接地 (Y=1.1が中心)
+            scene.add(bottleGroup);
+
+            // DYNAMIC Physics for Board so it can be lifted!
+            globalBoardBody = world.createRigidBody(
+                RAPIER.RigidBodyDesc.dynamic()
+                .setTranslation(0, 2.4, 0)
+                .setLinearDamping(0.8)
+                .setAngularDamping(0.8)
+            );
+            globalBoardBody.userData = { mesh: boardGroup };
+            
+            // Main board collider (HEAVY x 50, 幅2倍)
+            world.createCollider(RAPIER.ColliderDesc.cuboid(1.5, 0.075, 1.25).setMass(1500.0).setFriction(0.6), globalBoardBody); 
+            
+            // Hook colliders (Tube approximation with capsules)
+            const curvePoints = hookCurve.getSpacedPoints(12);
+            for (let i = 0; i < curvePoints.length - 1; i++) {
+                const p1 = curvePoints[i];
+                const p2 = curvePoints[i+1];
+                const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+                const dist = p1.distanceTo(p2);
+                const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
+                
+                // 向きのクォータニオンを計算（カプセルはデフォルトでY軸方向）
+                const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+                
+                const c = RAPIER.ColliderDesc.capsule(dist / 2, hookThickness)
+                            .setTranslation(mid.x, mid.y, mid.z)
+                            .setRotation(q)
+                            .setMass(0.1);
+                world.createCollider(c, globalBoardBody);
+            }
+
+            // Bottle Physics (特大サイズ 2.2倍)
+            window.bottleBody = world.createRigidBody(
+                RAPIER.RigidBodyDesc.dynamic()
+                .setTranslation(0, 1.1, -3.5)
+                .setLinearDamping(0.5)
+                .setAngularDamping(0.5)
+            );
+            window.bottleBody.userData = { mesh: bottleGroup };
+            world.createCollider(RAPIER.ColliderDesc.cuboid(0.55, 1.1, 0.55).setMass(5.0), window.bottleBody);
+
+            // Rope linking Board and Bottle
+            const ropeLength = 4.2; 
+            let ropeJoint = RAPIER.JointData.rope(ropeLength, {x:0, y:-0.075, z:0}, {x:0, y:1.1, z:0});
+            world.createImpulseJoint(ropeJoint, globalBoardBody, window.bottleBody, true);
+
+            // Visual String
+            const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 });
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+            window.stringLine = new THREE.Line(lineGeo, lineMat);
+            scene.add(window.stringLine);
+        }
+
+        function setupCraneAndRing() {
+            const craneGroup = new THREE.Group();
+            
+            const headGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.3, 32);
+            const headMat = new THREE.MeshStandardMaterial({ color: 0xff66a3 }); 
+            const headMesh = new THREE.Mesh(headGeo, headMat);
+            craneGroup.add(headMesh);
+            
+            const centerGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 32);
+            const centerMat = new THREE.MeshStandardMaterial({ color: 0xffffff }); 
+            const centerMesh = new THREE.Mesh(centerGeo, centerMat);
+            craneGroup.add(centerMesh);
+
+            scene.add(craneGroup);
+            craneMesh = craneGroup;
+            
+            craneBody = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(cranePos.x, cranePos.y, cranePos.z));
+
+            // Chain - 鎖の長さモード切替
+            const segments = 4; 
+            const segLen = (config.chainMode === 'normal') ? 0.33 : (0.33 * 1.2); // 0.33 vs ~0.40
+            const segRadius = 0.02;
+            let prevBody = craneBody;
+            let prevPoint = { x: 0, y: -0.15, z: 0 };
+
+            for (let i = 0; i < segments; i++) {
+                const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(segRadius, segRadius, segLen), new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.8 }));
+                scene.add(segMesh);
+
+                let rb = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+                    .setTranslation(cranePos.x, cranePos.y - 0.15 - (i * segLen) - (segLen/2), cranePos.z)
+                    .setLinearDamping(0.1).setAngularDamping(0.1)); 
+                rb.userData = { mesh: segMesh };
+                ropeBodies.push(rb);
+
+                // 質量比によるジョイントの破綻を防ぐため、鎖パーツの質量もスケールアップ
+                world.createCollider(RAPIER.ColliderDesc.cylinder(segLen/2, segRadius).setMass(15.0), rb);
+
+                let joint = RAPIER.JointData.spherical(prevPoint, { x: 0, y: segLen/2, z: 0 });
+                world.createImpulseJoint(joint, prevBody, rb, true);
+
+                prevBody = rb;
+                prevPoint = { x: 0, y: -segLen/2, z: 0 };
+            }
+
+            // Metal Ring - サイズ切り替え（標準0.35 / ジャンボ0.70）
+            const ringRadius = (config.ringMode === 'big') ? 0.70 : 0.35;
+            const tubeRadius = 0.04;
+            const ringGeo = new THREE.TorusGeometry(ringRadius, tubeRadius, 24, 32);
+            const ringMat = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1.0, roughness: 0.2 });
+            const rMesh = new THREE.Mesh(ringGeo, ringMat);
+            // rMesh.rotation.x = Math.PI / 2; // Remove this to make it vertical
+            rMesh.castShadow = true;
+            scene.add(rMesh);
+
+            ringBody = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+                .setTranslation(cranePos.x, cranePos.y - 0.15 - (segments * segLen) - ringRadius, cranePos.z)
+                .setLinearDamping(0.0).setAngularDamping(0.0)
+                .enabledRotations(true, false, true)); // 物理的にスピン（Y軸回転）を無効化
+            ringBody.userData = { mesh: rMesh };
+
+            const numColliders = 24;
+            for (let i = 0; i < numColliders; i++) {
+                const angle = (i / numColliders) * Math.PI * 2;
+                
+                // 鎖との質量バランスを保ちつつ強力な振り子にするため全体質量をスケールアップ
+                const mass = 15.0 - Math.sin(angle) * 12.0; // Top=3.0, Bottom=27.0 (総質量約360)
+                
+                const c = RAPIER.ColliderDesc.capsule(Math.PI * ringRadius / numColliders, tubeRadius)
+                            .setTranslation(Math.cos(angle)*ringRadius, Math.sin(angle)*ringRadius, 0)
+                            .setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), angle))
+                            .setMass(mass).setFriction(0.6);
+                world.createCollider(c, ringBody);
+            }
+
+            let finalJoint = RAPIER.JointData.spherical(
+                prevPoint, 
+                { x: 0, y: ringRadius, z: 0 } // 上部で鎖と接続
+            );
+            world.createImpulseJoint(finalJoint, prevBody, ringBody, true);
+        }
+
+        const keys = { ArrowLeft: false, ArrowRight: false, ArrowUp: false, ArrowDown: false };
+        
+        window.addEventListener('keydown', (e) => {
+            if (craneState !== 'IDLE') return;
+            if (keys.hasOwnProperty(e.key)) keys[e.key] = true;
+            if (e.key === ' ') dropSequence();
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (keys.hasOwnProperty(e.key)) keys[e.key] = false;
+        });
+
+        // スマホ用タッチボタンのイベント登録（モジュールスコープ内で紐付け）
+        function setupMobileButtons() {
+            const bind = (sel, key) => {
+                const b = document.querySelector(sel);
+                if (!b) return;
+                b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); keys[key] = true; }, { passive: false });
+                b.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); keys[key] = false; }, { passive: false });
+                b.addEventListener('mousedown', (e) => { keys[key] = true; });
+                b.addEventListener('mouseup', (e) => { keys[key] = false; });
+                b.addEventListener('mouseleave', (e) => { keys[key] = false; });
+            };
+            bind('.btn-up', 'ArrowUp');
+            bind('.btn-down', 'ArrowDown');
+            bind('.btn-left', 'ArrowLeft');
+            bind('.btn-right', 'ArrowRight');
+
+            const act = document.querySelector('.action-btn');
+            if (act) {
+                act.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); dropSequence(); }, { passive: false });
+                act.addEventListener('mousedown', (e) => { dropSequence(); });
+            }
+        }
+        setupMobileButtons();
+
+        function updateCraneMovement() {
+            if (craneState !== 'IDLE') return;
+            
+            const speed = 0.04; // 操作しやすくするためスピードを半減
+            if (keys.ArrowLeft) cranePos.x -= speed;
+            if (keys.ArrowRight) cranePos.x += speed;
+            if (keys.ArrowUp) cranePos.z -= speed;
+            if (keys.ArrowDown) cranePos.z += speed;
+
+            if (cranePos.x < -4) cranePos.x = -4;
+            if (cranePos.x > 4) cranePos.x = 4;
+            if (cranePos.z < -3) cranePos.z = -3;
+            if (cranePos.z > 4) cranePos.z = 4;
+        }
+
+        function dropSequence() {
+            if (craneState !== 'IDLE') return;
+            craneState = 'DROPPING';
+            document.getElementById('status').innerText = "下降中...";
+            
+            // 鎖の長さとリングの半径に応じてストップ位置（底）を自動補正
+            let stopY = 4.1 + ((config.chainMode === 'long') ? 0.264 : 0) + ((config.ringMode === 'big') ? 0.35 : 0);
+            
+            let dropTimer = setInterval(() => {
+                if (cranePos.y > stopY) {
+                    cranePos.y -= 0.025; 
+                } else {
+                    clearInterval(dropTimer);
+                    craneState = 'PAUSED';
+                    document.getElementById('status').innerText = "アーム停止...";
+                    setTimeout(riseSequence, 1500); 
+                }
+            }, 16);
+        }
+
+        function riseSequence() {
+            craneState = 'RISING';
+            document.getElementById('status').innerText = "上昇中...";
+            
+            let riseTimer = setInterval(() => {
+                if (cranePos.y < 6.5) {
+                    cranePos.y += 0.025; 
+                } else {
+                    clearInterval(riseTimer);
+                    if (config.gameMode === 'practice') {
+                        craneState = 'IDLE';
+                        document.getElementById('status').innerText = "練習モード: 同じ位置から再プレイ可能";
+                        document.getElementById('status').style.color = "#00ff88";
+                        checkSuccess();
+                    } else {
+                        returnSequence();
+                    }
+                }
+            }, 16);
+        }
+
+        function returnSequence() {
+            craneState = 'RETURNING';
+            document.getElementById('status').innerText = "初期位置へ帰還中...";
+            
+            let returnTimer = setInterval(() => {
+                let dx = 3 - cranePos.x;
+                let dz = 3 - cranePos.z;
+                let dist = Math.sqrt(dx*dx + dz*dz);
+                
+                if (dist > 0.05) {
+                    cranePos.x += (dx / dist) * 0.04;
+                    cranePos.z += (dz / dist) * 0.04;
+                } else {
+                    cranePos.x = 3;
+                    cranePos.z = 3;
+                    clearInterval(returnTimer);
+                    craneState = 'FINISHED';
+                    // 終了時に遅延チェックを入れる（すでにanimate内で監視しているが、最終確認用）
+                    setTimeout(checkSuccess, 2000);
+                }
+            }, 16);
+        }
+
+        let isSuccess = false;
+
+        function checkSuccess() {
+            if (isSuccess) return;
+            // ペットボトルが倒れたか（上方向ベクトルが傾いているか）を判定
+            const rot = window.bottleBody.rotation();
+            const q = new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w);
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+            
+            if (up.y < 0.6) { // かなり傾いている場合
+                isSuccess = true;
+                document.getElementById('status').innerText = "SUCCESS!! ペットボトルを倒しました！";
+                document.getElementById('status').style.color = "#00ff88";
+            } else if (craneState === 'FINISHED') {
+                document.getElementById('status').innerText = "FAIL... 失敗";
+                document.getElementById('status').style.color = "#aaaaaa";
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (world && craneState !== 'LOADING') {
+                updateCraneMovement();
+                craneBody.setNextKinematicTranslation({ x: cranePos.x, y: cranePos.y, z: cranePos.z });
+                
+                world.step();
+
+                // 毎フレーム成功判定を行う（倒れた瞬間にSUCCESSにするため）
+                if (!isSuccess && window.bottleBody) {
+                    checkSuccess();
+                }
+
+                craneMesh.position.set(craneBody.translation().x, craneBody.translation().y, craneBody.translation().z);
+
+                if (window.stringLine && globalBoardBody && window.bottleBody) {
+                    const bp = globalBoardBody.translation();
+                    const btp = window.bottleBody.translation();
+                    const positions = window.stringLine.geometry.attributes.position.array;
+                    
+                    // 紐の始点（板の裏）
+                    positions[0] = bp.x;
+                    positions[1] = bp.y - 0.075;
+                    positions[2] = bp.z;
+                    // 紐の終点（ペットボトルのキャップ付近）
+                    positions[3] = btp.x;
+                    positions[4] = btp.y + 1.1; // ボトルのキャップ付近
+                    positions[5] = btp.z;
+                    
+                    window.stringLine.geometry.attributes.position.needsUpdate = true;
+                }
+
+                world.forEachRigidBody((body) => {
+                    if (body.userData && body.userData.mesh) {
+                        const t = body.translation();
+                        const r = body.rotation();
+                        body.userData.mesh.position.set(t.x, t.y, t.z);
+                        body.userData.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+                    }
+                });
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        run();
+    </script>
+</body>
+</html>
